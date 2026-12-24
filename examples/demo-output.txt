@@ -1,0 +1,24 @@
+== Grocery quick-add ==
+added 2x milk @dairy     -> 2x milk @dairy
+added sourdough @bakery  -> 1x sourdough @bakery
+added 6x eggs @dairy     -> 6x eggs @dairy
+added bananas @produce   -> 1x bananas @produce
+added milk @dairy        -> 3x milk @dairy
+
+GroceryList(4 items, 3 remaining)
+- [ ] 1x sourdough @bakery
+- [ ] 3x milk @dairy
+- [ ] 1x bananas @produce
+- [x] 6x eggs @dairy
+
+== Pomodoro (fake clock, no waiting) ==
+t=+   0s  work running 25:00
+t=+ 600s  work running 15:00
+t=+1200s  work running 05:00
+t=+1500s  break done 00:00  <- work-done
+completed work phases:	1
+
+== Notes helpers ==
+title:	Omarchy ideas
+words:	10
+lines mentioning 'milk':	4

@@ -1,0 +1,46 @@
+# CI for scratchpad.nvim.
+#
+# Staged here because the GitHub App that pushes this repo cannot write
+# .github/workflows/. Copy to .github/workflows/ci.yml to enable.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lua:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        lua-version: ["5.1", "5.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v11
+        with:
+          luaVersion: ${{ matrix.lua-version }}
+      - name: Run core tests
+        run: lua tests/run.lua
+      - name: Run demo
+        run: lua examples/demo.lua
+
+  neovim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Neovim
+        run: |
+          curl -fsSL -o nvim.tar.gz https://github.com/neovim/neovim/releases/download/v0.11.3/nvim-linux-x86_64.tar.gz
+          tar xzf nvim.tar.gz
+          echo "$PWD/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Run core tests under LuaJIT
+        run: nvim --headless -u NONE -i NONE -c "luafile tests/run.lua" -c qa
+      - name: Smoke-test the plugin headlessly
+        run: |
+          nvim --headless -u NONE -i NONE \
+            --cmd "set runtimepath+=." \
+            -c "runtime plugin/scratchpad.lua" \
+            -c "lua require('scratchpad').setup()" \
+            -c "ScratchGrocery 2x milk @dairy" \
+            -c "ScratchPomodoro status" \
+            -c "qa"

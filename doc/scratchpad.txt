@@ -1,0 +1,72 @@
+*scratchpad.txt*  Floating notes, grocery quick-add and a Pomodoro
+
+==============================================================================
+CONTENTS                                                    *scratchpad*
+
+  1. Introduction .................... |scratchpad-intro|
+  2. Setup ........................... |scratchpad-setup|
+  3. Commands ........................ |scratchpad-commands|
+  4. Grocery quick-add syntax ........ |scratchpad-grocery-syntax|
+
+==============================================================================
+1. INTRODUCTION                                             *scratchpad-intro*
+
+scratchpad is a small Neovim plugin: a floating notes window, a grocery
+list you can add to without leaving the editor, and a Pomodoro timer.
+Notes and groceries persist as plain text under stdpath("data").
+
+All logic lives in `scratchpad.core`, pure Lua with no Neovim API, so it
+is unit-tested under a stock Lua interpreter (tests/run.lua).
+
+==============================================================================
+2. SETUP                                                    *scratchpad-setup*
+
+With lazy.nvim: >
+
+  {
+    "sumoward/learn-lua",
+    config = function()
+      require("scratchpad").setup({
+        work_seconds = 25 * 60,
+        break_seconds = 5 * 60,
+        width = 0.6,
+        height = 0.6,
+        keymaps = true,
+      })
+    end,
+  }
+<
+Without a plugin manager, put this repo on 'runtimepath'; the commands
+are created with defaults if setup() is never called.
+
+Default keymaps (disable with keymaps = false):
+  <leader>sn  toggle floating notes
+  <leader>sg  grocery quick-add (leaves the command line open)
+  <leader>sp  start the Pomodoro
+
+Statusline component: `require("scratchpad").statusline()`
+
+==============================================================================
+3. COMMANDS                                                 *scratchpad-commands*
+
+:Scratchpad                 Toggle the floating notes window.
+                            q or <Esc> closes it and saves the notes.
+:ScratchGrocery [item]      Quick-add an item, or show the list.
+:ScratchGroceryTick {text}  Tick off items whose name contains {text}.
+:ScratchPomodoro [action]   start | pause | reset | status (default).
+
+==============================================================================
+4. GROCERY QUICK-ADD SYNTAX                         *scratchpad-grocery-syntax*
+
+  :ScratchGrocery 2x milk @dairy
+  :ScratchGrocery sourdough @bakery
+  :ScratchGrocery bananas
+
+Quantity defaults to 1 and aisle to "general". Adding an item already
+on the list bumps its quantity. The list is stored as Markdown
+checkboxes, grouped by aisle when shown:
+
+  - [ ] 3x milk @dairy
+  - [x] 6x eggs @dairy
+
+vim:tw=78:ts=8:noet:ft=help:norl:
