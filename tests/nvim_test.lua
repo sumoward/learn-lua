@@ -98,6 +98,16 @@ local ok, err = xpcall(function()
     child("pre-setup")
   end)
 
+  test("quick-add macro passes item text to the grocery command", function()
+    local path = temp .. "/macro-groceries.md"
+    scratchpad.setup({ grocery_file = path })
+    local leader = vim.g.mapleader or "\\"
+    vim.fn.setreg("a", leader .. "sg2x oat milk @dairy\r")
+    api.nvim_feedkeys("@a", "nx", false)
+    eq(vim.fn.readfile(path), { "- [ ] 2x oat milk @dairy" })
+    scratchpad.setup({ grocery_file = groceries })
+  end)
+
   test("repeat setup stops the timer and removes only its own mappings", function()
     scratchpad.setup({ work_seconds = 5 })
     vim.cmd("ScratchPomodoro start")
@@ -111,6 +121,10 @@ local ok, err = xpcall(function()
     assert(vim.fn.maparg("<leader>sx", "n", false, true).callback)
     eq(vim.fn.maparg("<leader>sg", "n"), "")
     eq(vim.fn.maparg("<leader>sp", "n"), "")
+    scratchpad.setup({ keymaps = true })
+    vim.keymap.set("n", "<leader>sg", ":ScratchGrocery ")
+    scratchpad.setup({ keymaps = false })
+    eq(vim.fn.maparg("<leader>sg", "n"), ":ScratchGrocery ")
   end)
 
   test("invalid setup leaves the current editor state intact", function()

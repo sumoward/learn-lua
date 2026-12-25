@@ -323,9 +323,7 @@ local keymaps = {
   { "<leader>sn", function()
     M.toggle()
   end, "Scratchpad notes" },
-  { "<leader>sg", function()
-    vim.api.nvim_feedkeys(":ScratchGrocery ", "n", false)
-  end, "Scratchpad grocery quick-add" },
+  { "<leader>sg", ":ScratchGrocery ", "Scratchpad grocery quick-add" },
   { "<leader>sp", function()
     M.pomodoro("start")
   end, "Scratchpad pomodoro start" },
@@ -338,12 +336,15 @@ local function update_keymaps(enabled)
       vim.keymap.set("n", map[1], map[2], { desc = map[3] })
       local installed = vim.fn.maparg(map[1], "n", false, true)
       if installed.lhs then
-        owned_keymaps[installed.lhs] = map[2]
+        owned_keymaps[installed.lhs] = installed
       end
     end
   else
     for _, existing in ipairs(vim.api.nvim_get_keymap("n")) do
-      if existing.callback and existing.callback == owned_keymaps[existing.lhs] then
+      local owned = owned_keymaps[existing.lhs]
+      if owned and (existing.callback and existing.callback == owned.callback
+          or not existing.callback and not owned.callback and existing.rhs == owned.rhs
+            and existing.desc == owned.desc) then
         vim.keymap.del("n", existing.lhs)
       end
     end
