@@ -34,7 +34,33 @@ local function data_path(name)
   return dir .. "/" .. name
 end
 
+local function storage_path(path)
+  for _ = 1, 40 do
+    local resolved = uv.fs_realpath(path)
+    if resolved then
+      return resolved
+    end
+    -- realpath cannot resolve a symlink whose target has not been created.
+    local target = uv.fs_readlink(path)
+    if not target then
+      return path
+    end
+    if target:match("^[/\\]") or target:match("^%a:[/\\]") then
+      path = target
+    else
+      local dir = vim.fn.fnamemodify(path, ":h")
+      path = (uv.fs_realpath(dir) or dir) .. "/" .. target
+    end
+  end
+  return nil, "too many symlinks"
+end
+
 local function read_lines(path)
+  local resolved, resolve_err = storage_path(path)
+  if not resolved then
+    return nil, resolve_err
+  end
+  path = resolved
   local stat, err, code = uv.fs_stat(path)
   if code == "ENOENT" then
     return {}
@@ -53,9 +79,9 @@ local function read_lines(path)
 end
 
 local function write_lines(path, lines)
-  local ok, resolved = pcall(vim.fn.resolve, vim.fn.fnamemodify(path, ":p"))
-  if not ok then
-    return nil, resolved
+  local resolved, resolve_err = storage_path(path)
+  if not resolved then
+    return nil, resolve_err
   end
   path = resolved
   local fd, temp = uv.fs_mkstemp(vim.fn.fnamemodify(path, ":h") .. "/.scratchpad-XXXXXX")
