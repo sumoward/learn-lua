@@ -3,7 +3,7 @@
 -- Run from the repo root with any Lua 5.1+ interpreter:
 --   lua tests/run.lua
 -- or inside Neovim (LuaJIT):
---   nvim --headless -u NONE -c "luafile tests/run.lua" -c qa
+--   nvim --headless -u NONE -i NONE -l tests/run.lua
 --
 -- No plenary/busted dependency on purpose: the core is pure Lua, so a
 -- tiny assert-based harness is enough and CI needs nothing but lua.
@@ -116,6 +116,54 @@ test("render + serialize/deserialize round-trips", function()
   eq(back:serialize(), text, "round-trip is stable")
 end)
 
+test("deserialize preserves each persisted row and skips invalid rows", function()
+  local list = core.GroceryList.new()
+  list:add("2x milk @dairy")
+  list:tick("milk")
+  list:add("3x milk @dairy")
+  local text = list:serialize()
+  local restored = core.GroceryList.deserialize(text)
+  eq(#restored.items, 2)
+  eq(restored:remaining(), 1)
+  eq(restored:serialize(), text)
+
+  local edited = core.GroceryList.deserialize(text
+    .. "\n- [ ] 4x milk @dairy\n- [X] eggs\n- [?] bread\n- [ ] 0x cheese")
+  eq(#edited.items, 4)
+  eq(edited.items[3].qty, 4)
+  eq(edited.items[4].done, true)
+  eq(core.GroceryList.deserialize(""):remaining(), 0)
+end)
+
+test("quantities must be positive safe integers even when merged", function()
+  local list = core.GroceryList.new()
+  for _, qty in ipairs({ "0", "-1", "1.5", ".5", "1e3", "NaN", "inf", "-Infinity",
+      string.rep("9", 400), "9007199254740992", "9223372036854775807" }) do
+    local item, err = list:add(qty .. "x milk")
+    eq(item, nil, qty)
+    eq(type(err), "string")
+  end
+  eq(#list.items, 0)
+  eq(list:add("9007199254740990x milk").qty, 9007199254740990)
+  eq(list:add("milk").qty, 9007199254740991)
+  local item, err = list:add("milk")
+  eq(item, nil)
+  eq(type(err), "string")
+  eq(list.items[1].qty, 9007199254740991)
+  eq(list:render()[1], "- [ ] 9007199254740991x milk @general")
+  eq(list:add("Chex cereal").name, "Chex cereal")
+end)
+
+test("blank tick text never changes the list", function()
+  local list = core.GroceryList.new()
+  eq(list:tick(""), 0)
+  list:add("milk")
+  eq(list:tick(nil), 0)
+  eq(list:tick(" \t "), 0)
+  eq(list:remaining(), 1)
+  eq(list:tick(" milk "), 1)
+end)
+
 test("tostring uses the __tostring metamethod", function()
   local list = core.GroceryList.new()
   list:add("milk")
@@ -184,6 +232,52 @@ test("pomodoro pause freezes remaining time", function()
   p:start() -- resume
   clock.t = clock.t + 70
   eq(p:tick(), "work-done")
+end)
+
+test("pomodoro pause at or after the deadline completes exactly once", function()
+  for _, advance in ipairs({ 100, 101 }) do
+    local p, clock = fake_pomodoro()
+    p:start()
+    clock.t = clock.t + advance
+    local paused, event = p:pause()
+    eq(paused, false)
+    eq(event, "work-done")
+    eq(p.state, "done")
+    eq(p.completed, 1)
+    eq(p:tick(), nil)
+    p:start()
+    clock.t = clock.t + 20
+    local break_paused, break_event = p:pause()
+    eq(break_paused, false)
+    eq(break_event, "break-done")
+    eq(p.completed, 1)
+  end
+end)
+
+test("pomodoro rounds up fractional seconds until expiry", function()
+  local t = 0
+  local p = core.Pomodoro.new({ work_seconds = 1, now = function() return t end })
+  p:start()
+  t = 0.6
+  eq(p:status(), "work running 00:01")
+  p:pause()
+  eq(p:status(), "work paused 00:01")
+  p:start()
+  t = 1
+  eq(p:tick(), "work-done")
+  eq(p:status(), "break done 00:00")
+end)
+
+test("pomodoro duration options must be positive finite numbers", function()
+  for _, name in ipairs({ "work_seconds", "break_seconds" }) do
+    for _, duration in ipairs({ 0, -1, 0 / 0, math.huge, -math.huge, "5", false }) do
+      local ok, err = pcall(core.Pomodoro.new, { [name] = duration })
+      eq(ok, false)
+      eq(err:find(name, 1, true) ~= nil, true)
+    end
+  end
+  eq(core.Pomodoro.new().work_seconds, 1500)
+  eq(core.Pomodoro.new({ work_seconds = 0.5, break_seconds = 1.5 }):remaining(), 0.5)
 end)
 
 test("pomodoro reset returns to idle work", function()

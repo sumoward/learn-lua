@@ -20,7 +20,7 @@ M.trim = trim
 function M.format_mmss(seconds)
   seconds = math.max(0, math.floor(seconds))
   local minutes = math.floor(seconds / 60)
-  return string.format("%02d:%02d", minutes, seconds % 60)
+  return string.format("%02.0f:%02d", minutes, math.fmod(seconds, 60))
 end
 
 ----------------------------------------------------------------------
@@ -32,22 +32,32 @@ end
 
 local GroceryList = {}
 GroceryList.__index = GroceryList
+local max_quantity = 9007199254740991
+local quantity_error = "quantity must be a positive integer no greater than " .. string.format("%.0f", max_quantity)
 
 function GroceryList.new()
   return setmetatable({ items = {} }, GroceryList)
 end
 
 --- Parse one quick-add line: "2x milk @dairy", "milk", "3 eggs @bakery".
---- Returns an item table, or nil + message for an empty line.
+--- Returns an item table, or nil + message for invalid input.
 --- Lua patterns (not regexes) do the work: %d, %s, captures in ().
 function GroceryList.parse(line)
   line = trim(line or "")
   if line == "" then
     return nil, "empty grocery line"
   end
-  local qty, rest = line:match("^(%d+)%s*x%s+(.+)$")
-  if not qty then
-    qty, rest = 1, line
+  local token, rest = line:match("^(%S-)%s*x%s+(.+)$")
+  local qty = 1
+  local lower = token and token:lower()
+  if token and (token:match("^[-+]?%d") or token:match("^[-+]?%.%d")
+      or lower:match("^[-+]?nan$") or lower:match("^[-+]?inf$") or lower:match("^[-+]?infinity$")) then
+    qty = token:match("^%d+$") and tonumber(token)
+    if not qty or qty < 1 or qty > max_quantity then
+      return nil, quantity_error
+    end
+  else
+    rest = line
   end
   local name, aisle = rest:match("^(.-)%s*@%s*(%S+)$")
   if not name then
@@ -57,7 +67,7 @@ function GroceryList.parse(line)
   if name == "" then
     return nil, "grocery line has no item name: " .. line
   end
-  return { name = name, qty = tonumber(qty), aisle = aisle:lower(), done = false }
+  return { name = name, qty = qty, aisle = aisle:lower(), done = false }
 end
 
 --- Add a quick-add line. Adding an item that is already on the list
@@ -72,6 +82,9 @@ function GroceryList:add(line)
     if not existing.done
       and existing.name:lower() == item.name:lower()
       and existing.aisle == item.aisle then
+      if item.qty > max_quantity - existing.qty then
+        return nil, quantity_error
+      end
       existing.qty = existing.qty + item.qty
       return existing
     end
@@ -83,7 +96,10 @@ end
 --- Mark every undone item whose name contains `needle` (case-insensitive)
 --- as done. Returns how many were ticked off.
 function GroceryList:tick(needle)
-  needle = (needle or ""):lower()
+  needle = trim(needle or ""):lower()
+  if needle == "" then
+    return 0
+  end
   local ticked = 0
   for _, item in ipairs(self.items) do
     if not item.done and item.name:lower():find(needle, 1, true) then
@@ -147,11 +163,12 @@ end
 function GroceryList.deserialize(text)
   local list = GroceryList.new()
   for line in (text or ""):gmatch("[^\n]+") do
-    local mark, rest = line:match("^%-%s*%[(.)%]%s*(.+)$")
+    local mark, rest = line:match("^%-%s*%[([ xX])%]%s*(.+)$")
     if mark and rest then
-      local item = list:add(rest)
-      if item and (mark == "x" or mark == "X") then
-        item.done = true
+      local item = GroceryList.parse(rest)
+      if item then
+        item.done = mark ~= " "
+        table.insert(list.items, item)
       end
     end
   end
@@ -179,11 +196,20 @@ M.GroceryList = GroceryList
 local Pomodoro = {}
 Pomodoro.__index = Pomodoro
 
+local function duration_option(value, default, name)
+  if value == nil then
+    return default
+  end
+  assert(type(value) == "number" and value > 0 and value < math.huge,
+    name .. " must be a positive finite number")
+  return value
+end
+
 function Pomodoro.new(opts)
   opts = opts or {}
   return setmetatable({
-    work_seconds = opts.work_seconds or 25 * 60,
-    break_seconds = opts.break_seconds or 5 * 60,
+    work_seconds = duration_option(opts.work_seconds, 25 * 60, "work_seconds"),
+    break_seconds = duration_option(opts.break_seconds, 5 * 60, "break_seconds"),
     now = opts.now or os.time,
     state = "idle", -- idle | running | paused | done
     phase = "work", -- work | break
@@ -211,11 +237,28 @@ function Pomodoro:start()
   return true
 end
 
+local function finish_phase(self)
+  local finished = self.phase
+  if finished == "work" then
+    self.completed = self.completed + 1
+    self.phase = "break"
+  else
+    self.phase = "work"
+  end
+  self.state = "done"
+  self.ends_at = nil
+  return finished .. "-done"
+end
+
 function Pomodoro:pause()
   if self.state ~= "running" then
     return false
   end
-  self.paused_remaining = math.max(0, self.ends_at - self.now())
+  local remaining = self.ends_at - self.now()
+  if remaining <= 0 then
+    return false, finish_phase(self)
+  end
+  self.paused_remaining = remaining
   self.state = "paused"
   return true
 end
@@ -240,22 +283,13 @@ function Pomodoro:remaining()
 end
 
 --- Advance the machine. Returns "work-done" or "break-done" exactly
---- once when a phase expires (and flips to the next phase, idle),
+--- once when a phase expires (and flips to the next phase, done),
 --- otherwise nil. The caller decides how to announce it.
 function Pomodoro:tick()
   if self.state ~= "running" or self.now() < self.ends_at then
     return nil
   end
-  local finished = self.phase
-  if finished == "work" then
-    self.completed = self.completed + 1
-    self.phase = "break"
-  else
-    self.phase = "work"
-  end
-  self.state = "done"
-  self.ends_at = nil
-  return finished .. "-done"
+  return finish_phase(self)
 end
 
 function Pomodoro:status()
@@ -263,7 +297,7 @@ function Pomodoro:status()
     "%s %s %s",
     self.phase,
     self.state,
-    M.format_mmss(self:remaining())
+    M.format_mmss(math.ceil(self:remaining()))
   )
 end
 

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lua:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        lua: [lua5.1, lua5.4, luajit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y "${{ matrix.lua }}"
+      - name: Run core tests
+        run: "${{ matrix.lua }} tests/run.lua"
+      - name: Run demo
+        run: ${{ matrix.lua }} examples/demo.lua | diff -u examples/demo-output.txt -
+        shell: bash
+      - name: Run hands-on Lua lessons
+        env:
+          LUA: ${{ matrix.lua }}
+        run: |
+          for lesson in lessons/*.lua; do
+            "$LUA" "$lesson" || exit 1
+          done
+
+  neovim:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - version: v0.9.5
+            archive: nvim-linux64
+          - version: v0.10.4
+            archive: nvim-linux-x86_64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Neovim
+        env:
+          NVIM_VERSION: ${{ matrix.version }}
+          NVIM_ARCHIVE: ${{ matrix.archive }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nvim.tar.gz" "https://github.com/neovim/neovim/releases/download/$NVIM_VERSION/$NVIM_ARCHIVE.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$NVIM_ARCHIVE/bin" >> "$GITHUB_PATH"
+      - name: Run core tests under LuaJIT
+        run: nvim --headless -u NONE -i NONE -l tests/run.lua
+      - name: Run headless plugin integration tests
+        run: nvim --headless -u NONE -i NONE -l tests/nvim_test.lua

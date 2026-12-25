@@ -15,8 +15,9 @@ scratchpad is a small Neovim plugin: a floating notes window, a grocery
 list you can add to without leaving the editor, and a Pomodoro timer.
 Notes and groceries persist as plain text under stdpath("data").
 
-All logic lives in `scratchpad.core`, pure Lua with no Neovim API, so it
-is unit-tested under a stock Lua interpreter (tests/run.lua).
+The core logic lives in `scratchpad.core`, pure Lua with no Neovim API.
+The plugin polls the timer's tick() method with libuv. The coroutine
+ticker in the core is a separate teaching example.
 
 ==============================================================================
 2. SETUP                                                    *scratchpad-setup*
@@ -37,7 +38,18 @@ With lazy.nvim: >
   }
 <
 Without a plugin manager, put this repo on 'runtimepath'; the commands
-are created with defaults if setup() is never called.
+are created with defaults if setup() is never called. Requires Neovim 0.9+.
+
+work_seconds and break_seconds must be positive finite numbers. width and
+height are fractions in (0, 1]; the float is clamped to fit the editor.
+notes_file and grocery_file can be set to distinct paths whose parent
+directories already exist. Defaults are notes.md and groceries.md under
+stdpath("data") .. "/scratchpad".
+
+Saves replace files atomically. New default storage uses a private directory
+(0700) and private files (0600) where supported. Storage is single-writer:
+do not edit the same dirty note or grocery list concurrently. A clean note
+reloads from disk when reopened; edit groceries outside a running plugin.
 
 Default keymaps (disable with keymaps = false):
   <leader>sn  toggle floating notes
@@ -50,7 +62,8 @@ Statusline component: `require("scratchpad").statusline()`
 3. COMMANDS                                                 *scratchpad-commands*
 
 :Scratchpad                 Toggle the floating notes window.
-                            q or <Esc> closes it and saves the notes.
+                            q, <Esc> or :close saves changes and closes it.
+                            Changes are also saved before exiting Neovim.
 :ScratchGrocery [item]      Quick-add an item, or show the list.
 :ScratchGroceryTick {text}  Tick off items whose name contains {text}.
 :ScratchPomodoro [action]   start | pause | reset | status (default).
@@ -62,7 +75,8 @@ Statusline component: `require("scratchpad").statusline()`
   :ScratchGrocery sourdough @bakery
   :ScratchGrocery bananas
 
-Quantity defaults to 1 and aisle to "general". Adding an item already
+Quantity defaults to 1 and must be a positive integer; aisle defaults to
+"general". Adding an unchecked item already
 on the list bumps its quantity. The list is stored as Markdown
 checkboxes, grouped by aisle when shown:
 
