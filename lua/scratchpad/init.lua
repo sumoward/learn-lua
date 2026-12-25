@@ -107,7 +107,7 @@ local function float_config()
 end
 
 local function notes_dirty()
-  return state.buf and vim.api.nvim_buf_is_valid(state.buf)
+  return state.buf and vim.api.nvim_buf_is_loaded(state.buf)
     and vim.api.nvim_buf_get_changedtick(state.buf) ~= state.notes_saved_tick
 end
 

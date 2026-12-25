@@ -156,6 +156,17 @@ local ok, err = xpcall(function()
     eq(vim.fn.readfile(new_notes), { "new file" })
   end)
 
+  test("unloading notes does not erase the saved file", function()
+    local path = scratchpad._config().notes_file
+    open_and_edit({ "keep this note" })
+    vim.cmd.Scratchpad()
+    local buffer = scratchpad._state.buf
+    vim.cmd("bunload " .. buffer)
+    assert(api.nvim_buf_is_valid(buffer) and not api.nvim_buf_is_loaded(buffer))
+    scratchpad.setup({ notes_file = temp .. "/after-unload.md" })
+    eq(vim.fn.readfile(path), { "keep this note" })
+  end)
+
   test("dirty notes survive a failed write and save when retried", function()
     local directory = temp .. "/notes-later"
     local path = directory .. "/notes.md"
