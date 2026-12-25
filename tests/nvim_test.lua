@@ -213,6 +213,33 @@ local ok, err = xpcall(function()
     eq(vim.fn.readfile(groceries), { "- [ ] 5x milk @dairy", "- [x] 2x milk @dairy" })
   end)
 
+  test("atomic saves update symlink targets without replacing the links", function()
+    if uv.os_uname().sysname == "Windows_NT" then
+      return
+    end
+    local previous = scratchpad._config()
+    local targets = temp .. "/storage-targets"
+    vim.fn.mkdir(targets)
+    local notes_target = targets .. "/notes.md"
+    local grocery_target = targets .. "/groceries.md"
+    local notes_link = temp .. "/notes-link.md"
+    local grocery_link = temp .. "/groceries-link.md"
+    assert(vim.fn.writefile({ "original note" }, notes_target) == 0)
+    assert(uv.fs_symlink("storage-targets/notes.md", notes_link))
+    assert(uv.fs_symlink("storage-targets/groceries.md", grocery_link))
+    scratchpad.setup({ notes_file = notes_link, grocery_file = grocery_link })
+    vim.cmd.Scratchpad()
+    eq(api.nvim_buf_get_lines(0, 0, -1, false), { "original note" })
+    api.nvim_buf_set_lines(0, 0, -1, false, { "changed note" })
+    vim.cmd.Scratchpad()
+    vim.cmd("ScratchGrocery eggs")
+    eq(uv.fs_readlink(notes_link), "storage-targets/notes.md")
+    eq(uv.fs_readlink(grocery_link), "storage-targets/groceries.md")
+    eq(vim.fn.readfile(notes_target), { "changed note" })
+    eq(vim.fn.readfile(grocery_target), { "- [ ] 1x eggs @general" })
+    scratchpad.setup(previous)
+  end)
+
   test("tiny editors get valid float geometry", function()
     vim.o.columns, vim.o.lines = 12, 4
     for _, fraction in ipairs({ 0.01, 1 }) do

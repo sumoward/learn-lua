@@ -53,7 +53,11 @@ local function read_lines(path)
 end
 
 local function write_lines(path, lines)
-  path = vim.fn.fnamemodify(path, ":p")
+  local ok, resolved = pcall(vim.fn.resolve, vim.fn.fnamemodify(path, ":p"))
+  if not ok then
+    return nil, resolved
+  end
+  path = resolved
   local fd, temp = uv.fs_mkstemp(vim.fn.fnamemodify(path, ":h") .. "/.scratchpad-XXXXXX")
   if not fd then
     return nil, temp
