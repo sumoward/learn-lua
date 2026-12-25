@@ -358,10 +358,13 @@ local owned_keymaps = {}
 
 local function update_keymaps(enabled)
   if enabled then
+    local normalized = {}
     for _, map in ipairs(keymaps) do
       vim.keymap.set("n", map[1], map[2], { desc = map[3] })
-      local installed = vim.fn.maparg(map[1], "n", false, true)
-      if installed.lhs then
+      normalized[vim.api.nvim_replace_termcodes(map[1], true, true, true)] = true
+    end
+    for _, installed in ipairs(vim.api.nvim_get_keymap("n")) do
+      if normalized[vim.api.nvim_replace_termcodes(installed.lhs, true, true, true)] then
         owned_keymaps[installed.lhs] = installed
       end
     end

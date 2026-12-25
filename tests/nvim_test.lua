@@ -127,6 +127,29 @@ local ok, err = xpcall(function()
     eq(vim.fn.maparg("<leader>sg", "n"), ":ScratchGrocery ")
   end)
 
+  test("buffer-local mappings do not hide plugin globals from cleanup", function()
+    local lhs = "<leader>sg"
+    local function has_global()
+      local key = api.nvim_replace_termcodes(lhs, true, true, true)
+      for _, map in ipairs(api.nvim_get_keymap("n")) do
+        if api.nvim_replace_termcodes(map.lhs, true, true, true) == key then
+          return true
+        end
+      end
+      return false
+    end
+
+    vim.keymap.set("n", lhs, "<Nop>", { buffer = true })
+    scratchpad.setup({ keymaps = true })
+    eq(has_global(), true)
+    scratchpad.setup({ keymaps = false })
+    eq(has_global(), false)
+    local mapping = vim.fn.maparg(lhs, "n", false, true)
+    eq(mapping.buffer, 1)
+    eq(mapping.rhs, "<Nop>")
+    vim.keymap.del("n", lhs, { buffer = true })
+  end)
+
   test("invalid setup leaves the current editor state intact", function()
     local before = scratchpad._state.pomodoro
     for name, value in pairs({
