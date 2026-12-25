@@ -48,13 +48,12 @@ What Lua taught, and what the AI got wrong, building scratchpad.nvim
    this sandbox (same as Zig on Day 7) broke the `&&` chain even
    though the files extracted fine. `--no-same-owner` on the Neovim
    tarball avoided it. Verify the binary, not the exit code.
-3. **Plugin load-order trap**: `plugin/*.lua` files are sourced after
-   `init.lua`, so a naive "call setup() in plugin/" would clobber the
-   user's own `setup(opts)`. The plugin file defers default setup via
-   `vim.schedule` and wraps `setup` to record that the user called it.
-   Headless verification (commands exist, float opens, notes save,
-   groceries persist, Pomodoro expires and notifies) caught none of
-   this by luck — it was designed for, then proven.
+3. **Plugin load-order trap**: the original build deferred default setup
+   via `vim.schedule` and wrapped `setup` to record explicit calls. The
+   review found that the wrapper was installed too late if the user's
+   `init.lua` had already called setup. Setup itself now records success;
+   a headless test checks that default startup does not replace the
+   explicitly configured timer.
 4. **`vim.loop` vs `vim.uv`**: the timer API was renamed in Neovim
    0.10; `local uv = vim.uv or vim.loop` keeps 0.9 working. Similarly
    `vim.bo[buf]`/`vim.wo[win]` proxy tables replaced a pile of
@@ -64,3 +63,30 @@ What Lua taught, and what the AI got wrong, building scratchpad.nvim
    calling `vim.notify`/API functions, or Neovim errors about calling
    API functions in a "fast event" context. Easy to forget, hard to
    debug from a stack trace alone.
+
+## What the review changed about our process
+
+- **Keep the pure-core split.** The build made grocery and timer logic
+  independent of Neovim; the review could then reproduce numeric and
+  round-trip bugs in seconds. Use the editor integration suite for
+  behavior the core cannot prove: startup order, close and quit events,
+  real writes, and scheduled callbacks.
+- **Test the numeric contract on every runtime.** Lua 5.1 and the
+  tested LuaJIT configuration use doubles for these Lua numbers;
+  Lua 5.4 also has integer arithmetic. Adding one to Lua 5.4's
+  maximum integer wrapped to a negative value in review. An enormous
+  decimal quantity parsed as infinity across the tested runtimes.
+  Reject out-of-range input and check sums before mutating the list;
+  the shared safe boundary protects the double-based runtimes too.
+- **Test sequences, not just one happy-path file.** Adding milk,
+  ticking it, and then adding milk again left two rows on disk.
+  The original loader reused quick-add merging and restored only one
+  completed row. A round-trip assertion now checks both total rows
+  and remaining items; loading preserves persisted checkboxes.
+- **Check that failing tests actually fail CI.** A deliberate error in a
+  headless `nvim -c` invocation followed by `qa` printed a traceback
+  but exited 0. The same error under `nvim -l` exited 1. The workflow
+  uses `-l` to run both suites. Running against Neovim 0.9.5 and 0.10.4
+  also exposed a difference in how the window API returns coordinates.
+  The feedback loop is to reproduce the failure locally, encode it as
+  an assertion, and run that command on every supported test runtime.

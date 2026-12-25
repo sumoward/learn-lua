@@ -12,20 +12,9 @@ if vim.fn.has("nvim-0.9") == 0 then
   return
 end
 
--- Defer default setup until after startup so a user's own setup() call
--- in init.lua (which runs before plugin files are sourced in some
--- configs, after in others) is not clobbered twice: setup() is
--- idempotent for commands/keymaps, and the last call wins.
+-- Give the user's init.lua or plugin manager a chance to call setup() first.
 vim.schedule(function()
   if not vim.g.scratchpad_setup_done then
     require("scratchpad").setup()
   end
 end)
-
--- Mark explicit setup so the deferred default above can skip itself.
-local scratchpad = require("scratchpad")
-local user_setup = scratchpad.setup
-scratchpad.setup = function(opts)
-  vim.g.scratchpad_setup_done = true
-  return user_setup(opts)
-end
